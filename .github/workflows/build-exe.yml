@@ -1,0 +1,29 @@
+name: Build editor.exe
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "**/editor.cpp"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-fltk
+      - run: |
+          SRC=$(find . -name "editor.cpp" -print -quit)
+          test -n "$SRC"
+          g++ -O2 -std=c++17 "$SRC" -o editor.exe -mwindows $(fltk-config --cxxflags --ldflags)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: editor-windows
+          path: editor.exe
