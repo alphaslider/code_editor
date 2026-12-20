@@ -11,7 +11,14 @@
 #include <FL/fl_ask.H>
 #include <FL/fl_draw.H>
 #include <FL/x.H>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <X11/Xatom.h>
+#endif
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -115,6 +122,19 @@ static std::string buf_str(Fl_Text_Buffer* b) { if (!b) return {}; char* r = b->
 static std::string base_name(const std::string& p) { if (p.empty()) return "Untitled"; auto pos = p.find_last_of("/\\"); return pos == std::string::npos ? p : p.substr(pos+1); }
 
 static void apply_x11_glass() {
+#ifdef _WIN32
+    if (!g.win) return;
+    HWND hwnd = (HWND)fl_xid(g.win);
+    if (!hwnd) return;
+    unsigned char alpha = g.glass_enabled ? THEMES[g.theme].glass_alpha : 255;
+    LONG ex = GetWindowLongA(hwnd, GWL_EXSTYLE);
+    if (alpha < 255) {
+        SetWindowLongA(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+    } else if (ex & WS_EX_LAYERED) {
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+    }
+#else
     if (!g.win || !fl_display) return;
     Window xid = fl_xid(g.win);
     if (!xid) return;
@@ -126,6 +146,7 @@ static void apply_x11_glass() {
     long blur_val = g.glass_enabled ? 1 : 0;
     XChangeProperty(fl_display, xid, atom_blur, XA_CARDINAL, 32, PropModeReplace, (unsigned char*)&blur_val, 1);
     XFlush(fl_display);
+#endif
 }
 
 static void highlight_doc(TabDoc* doc) {
@@ -250,6 +271,7 @@ static void toggle_maximize() {
         if (sw <= 0 || sh <= 0) Fl::screen_xywh(sx, sy, sw, sh, g.win->x(), g.win->y());
         g.maximized = true;
         g.win->resize(sx, sy, sw, sh);
+#ifndef _WIN32
         if (fl_display && fl_xid(g.win)) {
             Atom st = XInternAtom(fl_display, "_NET_WM_STATE", False);
             Atom mh = XInternAtom(fl_display, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
@@ -258,12 +280,19 @@ static void toggle_maximize() {
             XChangeProperty(fl_display, fl_xid(g.win), st, XA_ATOM, 32, PropModeReplace, (unsigned char*)vals, 2);
             XFlush(fl_display);
         }
+#endif
         layout_ui(sw, sh);
         g.win->init_sizes();
         g.win->redraw();
     } else {
         g.maximized = false;
-        if (fl_display && fl_xid(g.win)) { Atom st = XInternAtom(fl_display, "_NET_WM_STATE", False); XDeleteProperty(fl_display, fl_xid(g.win), st); XFlush(fl_display); }
+#ifndef _WIN32
+        if (fl_display && fl_xid(g.win)) {
+            Atom st = XInternAtom(fl_display, "_NET_WM_STATE", False);
+            XDeleteProperty(fl_display, fl_xid(g.win), st);
+            XFlush(fl_display);
+        }
+#endif
         g.win->resize(g.restore_x, g.restore_y, g.restore_w, g.restore_h);
         layout_ui(g.restore_w, g.restore_h);
         g.win->init_sizes();
@@ -273,6 +302,9 @@ static void toggle_maximize() {
 }
 
 static void wm_move_resize(unsigned long direction) {
+#ifdef _WIN32
+    (void)direction;
+#else
     if (!g.win || !fl_display) return;
     Window xid = fl_xid(g.win);
     Atom net_moveresize = XInternAtom(fl_display, "_NET_WM_MOVERESIZE", False);
@@ -283,6 +315,7 @@ static void wm_move_resize(unsigned long direction) {
     ev.xclient.data.l[2] = (long)direction; ev.xclient.data.l[3] = Button1; ev.xclient.data.l[4] = 1;
     XSendEvent(fl_display, RootWindow(fl_display, fl_screen), False, SubstructureRedirectMask | SubstructureNotifyMask, &ev);
     XFlush(fl_display);
+#endif
 }
 
 class TabBar : public Fl_Widget {
